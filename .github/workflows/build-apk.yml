@@ -1,0 +1,68 @@
+name: Build OWNVER CRM APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'OWNVER_CRM_Android_Project.zip'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download project files
+        uses: actions/checkout@v4
+
+      # Keep the same debug signing key between builds so an updated APK
+      # can be installed over the previous APK without removing local CRM data.
+      - name: Restore persistent debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: ownver-crm-debug-keystore-v1
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 35
+        run: |
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses >/dev/null
+
+      - name: Build APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work output
+          unzip -q OWNVER_CRM_Android_Project.zip -d work
+          PROJECT_DIR="$(find work -type f -name settings.gradle -printf '%h\n' | head -n 1)"
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "Could not find settings.gradle inside the uploaded ZIP."
+            exit 1
+          fi
+          cd "$PROJECT_DIR"
+          gradle --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/output/OWNVER-CRM-debug.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OWNVER-CRM-APK
+          path: output/OWNVER-CRM-debug.apk
+          if-no-files-found: error
+          retention-days: 7
